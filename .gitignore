@@ -1,0 +1,20 @@
+# Source data (download with scripts/01_*.py) and intermediate files (scripts/02–04)
+/raw/
+/processed/
+
+# Node (web/, and mapshaper for the scripts)
+node_modules/
+web/dist/
+web/.npmrc
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

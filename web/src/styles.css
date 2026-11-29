@@ -1,0 +1,391 @@
+/* Light theme (default): Wikipedia-style map on a light ground. */
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface-1: #ffffff;   /* map ground (white, as on Wikipedia) */
+  --surface-2: #ffffff;   /* raised: tooltip, legend, controls */
+  --surface-3: #ecebe6;   /* hover / selected */
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --grid: #e1e0d9;
+  --baseline: #c3c2b7;
+  --provisional: #c77700;
+  --border: rgba(11, 11, 11, 0.1);
+  --accent: #0b0b0b;
+  --panel: rgba(255, 255, 255, 0.92);
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  --male: #6250d6;
+  --female: #eb6834;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--page);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark theme: 公視-style map on a dark ground. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #121212;
+  --surface-1: #1b1b1b;   /* map ground (as in 公視 graphics) */
+  --surface-2: #262626;
+  --surface-3: #313131;
+  --text-primary: #f0efec;
+  --text-secondary: #c3c2b7;
+  --text-muted: #8c8c8c;
+  --grid: #2e2e2e;
+  --baseline: #444444;
+  --provisional: #e5a23a;
+  --border: rgba(255, 255, 255, 0.1);
+  --accent: #f0efec;
+  --panel: rgba(27, 27, 27, 0.9);
+  --shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --male: #9085e9;
+  --female: #d95926;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+button { font: inherit; color: inherit; }
+.muted { color: var(--text-muted); }
+.small { font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.fatal { display: grid; place-items: center; height: 100%; }
+
+.app { display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); height: 100%; overflow: hidden; }
+
+/* ---- top bar ---- */
+.topbar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: nowrap; white-space: nowrap;
+  padding: 10px 16px; background: var(--surface-1); border-bottom: 1px solid var(--border);
+}
+.topbar h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: 0.02em; }
+.select select {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
+  padding: 5px 8px; color: var(--text-primary); font: inherit;
+}
+.about-btn {
+  flex: none; background: transparent; border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 10px; cursor: pointer; color: var(--text-secondary);
+}
+.about-btn:hover { background: var(--surface-2); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; vertical-align: -1px; }
+.key.outline { background: transparent; border: 1px solid var(--text-muted); }
+.line-key { display: inline-block; width: 12px; height: 2px; border-radius: 1px; vertical-align: 4px; margin-right: 6px; }
+
+/* ---- main layout ---- */
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 6px var(--sidebar-w, 420px); min-height: 0; }
+/* drag handle between the map and the sidebar */
+.divider {
+  cursor: col-resize; background: var(--page); border-left: 1px solid var(--border); position: relative;
+  touch-action: none; z-index: 3;
+}
+/* invisible wider grab area (12px) so the thin divider is easy to hit */
+.divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: -4px; right: -3px; }
+.divider::after {
+  content: ""; position: absolute; top: 50%; left: 1px; width: 3px; height: 32px; margin-top: -16px;
+  border-radius: 2px; background: var(--baseline); opacity: 0.6;
+}
+.divider:hover::after, .divider.dragging::after { opacity: 1; background: var(--text-muted); }
+.main.resizing { cursor: col-resize; user-select: none; }
+.map-col { position: relative; min-width: 0; min-height: 0; background: var(--surface-1); }
+.map { position: absolute; inset: 0; }
+
+/* breadcrumb + hint + controls, stacked top-left over the map */
+.map-top {
+  position: absolute; z-index: 2; top: 10px; left: 12px; right: 12px;
+  display: flex; flex-direction: column; gap: 4px; pointer-events: none;
+}
+.map-top .hint {
+  font-size: 11px; padding-left: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.map-controls {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px;
+}
+.map-controls > * { pointer-events: auto; }
+.crumbs {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px; pointer-events: none;
+}
+.crumbs > span, .crumbs button { pointer-events: auto; }
+.crumbs button {
+  background: none; border: none; padding: 2px 4px; cursor: pointer; color: var(--text-secondary);
+  text-decoration: underline; text-decoration-color: var(--baseline); text-underline-offset: 3px;
+}
+.crumbs button:hover { color: var(--text-primary); }
+.crumbs strong { padding: 2px 4px; font-size: 15px; }
+.crumbs .sep { color: var(--text-muted); padding: 0 2px; }
+.loading { position: absolute; z-index: 2; top: 110px; left: 16px; }
+
+.tooltip {
+  position: absolute; z-index: 3; pointer-events: none; min-width: 160px; max-width: 260px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 10px; box-shadow: var(--shadow);
+}
+.tooltip-title { color: var(--text-secondary); font-size: 12px; }
+.tooltip-value strong { font-size: 18px; }
+.tooltip-row { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+.legend {
+  position: absolute; z-index: 2; left: 12px; bottom: 12px; width: min(300px, calc(100% - 24px));
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px 7px;
+}
+.metric-picker { display: flex; align-items: center; gap: 6px; }
+.metric-picker-label { font-size: 11px; color: var(--text-muted); }
+.metric-picker select {
+  flex: 1; min-width: 0; background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; cursor: pointer;
+}
+.metric-picker select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.legend-toggle {
+  flex: none; width: 22px; height: 22px; padding: 0; line-height: 1; border-radius: 6px; cursor: pointer;
+  background: transparent; border: 1px solid transparent; color: var(--text-muted); font-size: 12px;
+}
+.legend-toggle:hover { border-color: var(--border); color: var(--text-primary); }
+.legend-body { margin-top: 4px; }
+.legend-desc { font-size: 11px; line-height: 1.4; margin-bottom: 4px; }
+.legend-row { display: flex; align-items: flex-start; gap: 1px; margin-top: 1px; }
+.legend-row-label { width: 40px; font-size: 11px; color: var(--text-secondary); flex: none; line-height: 12px; }
+.legend-cell { display: flex; flex-direction: column; align-items: center; flex: 1 1 0; min-width: 0; }
+.legend-swatch { width: 100%; height: 9px; border-radius: 1px; }
+.legend-label { font-size: 10px; color: var(--text-muted); margin-top: 1px; white-space: nowrap; }
+
+/* ---- sidebar ---- */
+.sidebar {
+  overflow-y: auto; background: var(--page); padding: 16px 18px 32px;
+}
+.area-head .eyebrow { font-size: 12px; color: var(--text-muted); }
+.area-head h2 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+.sidebar section { padding: 14px 0; border-top: 1px solid var(--grid); }
+.sidebar section:first-of-type { border-top: none; }
+.sidebar h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+
+.results { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.results-row { display: flex; align-items: center; gap: 8px; }
+.results-name { flex: 1; }
+.results-value { font-size: 18px; font-weight: 600; }
+.badge {
+  margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 4px;
+  border: 1px solid var(--border); color: var(--text-secondary);
+}
+.track { position: relative; height: 8px; background: var(--surface-2); border-radius: 0 4px 4px 0; margin: 4px 0 2px; }
+.fill { height: 100%; border-radius: 0 4px 4px 0; }
+.ref-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-secondary); }
+.results-sub { font-size: 12px; }
+
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 16px; margin: 14px 0 0; }
+.kpi dt { font-size: 12px; color: var(--text-muted); }
+.kpi dd { margin: 0; font-size: 17px; font-weight: 600; }
+.kpi dd.kpi-sub { font-size: 12px; font-weight: 400; color: var(--text-muted); }
+.note {
+  margin: 12px 0 0; font-size: 12px; color: var(--text-secondary);
+  border-left: 2px solid var(--baseline); padding-left: 8px;
+}
+/* Results not yet in the CEC database. */
+.note.provisional { border-left-color: var(--provisional); color: var(--text-primary); margin-top: 4px; }
+.provisional-badge {
+  font-size: 12px; font-weight: 600; color: var(--text-primary); white-space: nowrap;
+  border: 1px solid var(--provisional); border-radius: 4px; padding: 1px 6px; cursor: help;
+}
+
+.pyramid { margin: 16px 0 0; }
+.legend-inline { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.legend-inline > span { display: inline-flex; align-items: center; gap: 5px; }
+.readout { font-size: 12px; min-height: 20px; margin: 6px 0; }
+.axis-label { font-size: 8px; fill: var(--text-muted); }
+
+.table-wrap { overflow-x: auto; }
+.child-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.child-table th { text-align: right; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--baseline); white-space: nowrap; }
+.child-table th:first-child { text-align: left; }
+.child-table th button { background: none; border: none; padding: 4px 2px; cursor: pointer; color: inherit; }
+.child-table td { padding: 4px 2px; border-bottom: 1px solid var(--grid); }
+.child-table tbody tr:hover { background: var(--surface-2); }
+.child-table .num { text-align: right; color: var(--text-secondary); }
+.child-table .num.strong { color: var(--text-primary); font-weight: 600; }
+.link {
+  display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 0;
+  cursor: pointer; text-align: left;
+}
+.link:hover { text-decoration: underline; }
+
+/* ---- about dialog ---- */
+.about {
+  max-width: 640px; width: calc(100% - 32px); background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 12px; padding: 0;
+}
+.about::backdrop { background: rgba(0, 0, 0, 0.6); }
+.about-body { padding: 20px 24px; }
+.about h2 { margin-top: 0; }
+.about h3 { font-size: 14px; color: var(--text-secondary); margin-bottom: 4px; }
+.about ul { padding-left: 20px; margin-top: 4px; }
+.about li { margin: 4px 0; }
+.about-close {
+  margin-top: 12px; background: var(--surface-3); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 14px; cursor: pointer;
+}
+
+/* ---- small screens: map on top, details below ---- */
+@media (max-width: 900px) {
+  .main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; overflow-y: auto; }
+  .divider { display: none; }
+  .sidebar { border-left: none; border-top: 1px solid var(--border); overflow: visible; }
+  .map-top .hint { display: none; }
+}
+
+/* ---- light / dark switch ---- */
+.theme-toggle {
+  margin-left: auto; display: inline-flex; flex: none; padding: 2px; gap: 2px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+}
+.theme-toggle button {
+  background: transparent; border: none; border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  color: var(--text-secondary);
+}
+.theme-toggle button.on { background: var(--surface-2); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+
+/* continuous (gradient) legend for the dark style */
+.legend-gradient .legend-row { align-items: center; margin-top: 2px; }
+.legend-bar { display: block; flex: 1; min-width: 0; height: 8px; border-radius: 1px; }
+.legend-ticks { flex: 1; display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); }
+
+/* ---- display unit picker (under the breadcrumb) ---- */
+.unit-picker {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+}
+.unit-picker-label { font-size: 12px; color: var(--text-muted); padding: 0 4px 0 6px; }
+.unit-picker button {
+  background: transparent; border: none; border-radius: 6px; padding: 3px 8px; cursor: pointer;
+  color: var(--text-secondary);
+}
+.unit-picker button:hover { background: var(--surface-3); }
+.unit-picker button.on { background: var(--surface-3); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+.tooltip-title strong { color: var(--text-primary); font-weight: 600; }
+
+/* ---- view controls (top-right of the map) ---- */
+.view-controls {
+  display: flex; align-items: center; gap: 6px;
+}
+.view-controls .seg, .view-controls .reset {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+}
+.view-controls .seg { display: inline-flex; padding: 2px; gap: 2px; }
+.view-controls .seg button, .view-controls .reset {
+  border: none; background: transparent; border-radius: 6px; padding: 3px 8px; cursor: pointer;
+  color: var(--text-secondary);
+}
+.view-controls .reset { border: 1px solid var(--border); background: var(--panel); }
+.view-controls .seg button.on { background: var(--surface-3); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+.view-controls button:hover { color: var(--text-primary); }
+
+/* Councillor district: seats and townships under the heading. */
+.contest-sub { margin: -6px 0 8px; }
+
+/* Councillors: a council's seats as one stacked bar (2px gaps between parties). */
+.seat-bar { display: flex; gap: 2px; height: 14px; margin: 6px 0 10px; }
+.seat-seg { min-width: 3px; border-radius: 2px; }
+.seat-bar .seat-seg:first-child { border-radius: 4px 2px 2px 4px; }
+.seat-bar .seat-seg:last-child { border-radius: 2px 4px 4px 2px; }
+/* A district's seats by party, one line. */
+.seat-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 10px; font-size: 13px; }
+.seat-line .key { margin-right: 4px; }
+.tooltip-seat { margin-right: 10px; white-space: nowrap; }
+
+/* Seat change against the previous election: a label, so text colours only. */
+.seat-delta { display: inline-block; min-width: 3.4em; margin-left: 8px; font-size: 15px; font-weight: 600;
+              text-align: right; color: var(--text-secondary); }
+.seat-delta.up::before { content: "▲"; font-size: 11px; margin-right: 3px; vertical-align: 1px; }
+.seat-delta.down::before { content: "▼"; font-size: 11px; margin-right: 3px; vertical-align: 1px; }
+.seat-compare { margin: 0 0 6px; }
+.note + .contest-sub { margin-top: 10px; }
+
+/* Referendums: the question, and the outcome badge (a label: text colours only). */
+.ref-question { margin: 4px 0 10px; font-size: 13px; line-height: 1.6; color: var(--text-primary);
+                border-left: 2px solid var(--baseline); padding-left: 8px; }
+.ref-outcome { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 12px; color: var(--text-secondary); }
+.ref-badge { font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap;
+             border: 1px solid var(--baseline); border-radius: 4px; padding: 1px 8px; }
+.ref-badge.pass::before { content: "✓ "; }
+.ref-badge.fail::before { content: "✕ "; }
+
+/* Election type picker: four groups, then a smaller toggle inside a group. */
+.type-toggle { margin-left: 0; }
+.sub-toggle { margin-left: -8px; }
+.sub-toggle button { padding: 2px 8px; font-size: 13px; }
+/* Narrow windows: tighter top bar; the provisional badge repeats what the
+   year option and the sidebar already say. */
+@media (max-width: 1100px) {
+  .topbar { gap: 10px; }
+  .provisional-badge { display: none; }
+}
+
+/* A year of recalls: totals bar and the list of cases. */
+.yn-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; margin: 6px 0 4px; }
+.yn-bar > span { min-width: 2px; }
+.recall-list { list-style: none; margin: 0; padding: 0; }
+.recall-row { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; width: 100%; text-align: left;
+              padding: 8px 6px; margin: 0 -6px; border: none; background: none; color: inherit; font: inherit;
+              border-radius: 6px; cursor: pointer; }
+.recall-row:hover, .recall-row:focus-visible { background: var(--hover-bg, rgba(127, 127, 127, 0.12)); }
+.recall-row .yn-bar, .recall-row .recall-sub { grid-column: 1 / -1; }
+.recall-name { font-size: 14px; }
+.recall-result { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.recall-result.pass { color: var(--text-primary); font-weight: 700; }
+.recall-result.pass::before { content: "✓ "; }
+.recall-result.pass-plain { color: var(--text-primary); font-weight: 600; }
+
+/* 對照選舉: the picker and the sidebar table. */
+.cmp-select { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* A native select is as wide as its longest option (long referendum titles). */
+.cmp-select select { max-width: 11em; text-overflow: ellipsis; }
+.cmp-label { font-size: 12px; color: var(--text-muted); }
+.cmp-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cmp-table th { font-size: 11px; font-weight: 400; color: var(--text-muted); text-align: right; padding: 0 0 4px 6px; }
+.cmp-table td { padding: 4px 0 4px 6px; text-align: right; white-space: nowrap; border-top: 1px solid var(--grid); }
+.cmp-table td:first-child { text-align: left; padding-left: 0; }
+.cmp-table td:last-child { color: var(--text-secondary); }
+.cmp-table .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.cmp-table .cmp-turnout td { color: var(--text-secondary); }
+.pop-compare-head { margin-top: 18px !important; }
+.cmp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.cmp-head h3 { margin: 0; }
+.cmp-mode { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.cmp-mode button { border: none; background: none; color: var(--text-secondary); font: inherit; font-size: 12px;
+                   padding: 2px 8px; border-radius: 4px; cursor: pointer; }
+.cmp-mode button.on { background: var(--surface-3); color: var(--text-primary); box-shadow: 0 0 0 1px var(--border); }
+.cmp-table .cmp-sub { display: block; font-size: 11px; color: var(--text-muted); }
+
+/* 基本盤: type chips, the chart and its hover box. */
+.base-types { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
+.base-chips button { font: inherit; font-size: 12px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+                     border: 1px solid var(--border); background: none; color: var(--text-muted); }
+.base-chips button.on { background: var(--surface-3); color: var(--text-primary); }
+.base-chart { position: relative; }
+.base-chart svg { display: block; overflow: visible; }
+.base-band { fill: var(--text-primary); opacity: 0.06; }
+.base-tick.on { fill: var(--text-primary); font-weight: 600; }
+.base-grid { stroke: var(--grid); stroke-width: 1; }
+.base-cross { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 2 2; }
+.base-tick { font-size: 11px; fill: var(--text-muted); }
+.base-dot { stroke: var(--surface-1); stroke-width: 1.5; }
+.base-tip { position: absolute; top: 0; pointer-events: none; z-index: 2; max-width: 260px; min-width: 150px; white-space: normal;
+            background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;
+            font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.base-tip-party + .base-tip-party { margin-top: 3px; }
+.base-tip-sub { font-size: 11px; color: var(--text-muted); padding-left: 14px; display: flex; flex-wrap: wrap; column-gap: 8px; }
+.base-tip-sub span { white-space: nowrap; }
+.base-tip-title { font-weight: 600; margin-bottom: 4px; }
+.base-tip-row { display: flex; align-items: center; gap: 4px; }
+.base-tip-val { margin-left: auto; padding-left: 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.base-tip .key, .base-legend .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+.base-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-secondary); margin: 4px 0 8px; }
+.base-legend > span { display: inline-flex; align-items: center; }
+.base-types { align-items: center; }
+.base-types .cmp-mode { margin-right: 4px; }
+.base-chips { display: contents; }
+
+.base-chips button:disabled { opacity: 0.4; cursor: not-allowed; text-decoration: line-through; }
