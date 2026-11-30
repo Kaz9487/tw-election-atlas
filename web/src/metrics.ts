@@ -707,6 +707,8 @@ export interface MetricDef {
   id: MetricId;
   label: string;
   group: "選舉" | "比較" | "基本盤" | "人口" | "人口比較";
+  /** A sub-group in the picker (「比較・得票率」), for a long group. */
+  sub?: string;
   kind: "winner" | "party" | "seq" | "div" | "flip";
   hue?: string;
   /** kind "div": the neutral middle (default 100, the sex ratio's), the
@@ -758,7 +760,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       // Gains in the party's colour; losses in a contrasting one (purple for orange parties).
       const low = [90, 267].includes(it.partyId) ? theme.divHigh : theme.divLow;
       cmpDefs.push({
-        id: `cmp:${it.partyId}`, label: `${name}得票率變化`, group: "比較", kind: "div", center: 0, low, high: it.color, pp: true,
+        id: `cmp:${it.partyId}`, label: `${name}得票率變化`, group: "比較", sub: "得票率", kind: "div", center: 0, low, high: it.color, pp: true,
         value: (id, ctx) => {
           const c = ctx.cmp, cid = c && cmpId(c, id);
           if (!c || !cid) return null;
@@ -769,15 +771,6 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
         description: `${name}得票率減去${cmp.name}的得票率（百分點）；任一場在該地沒有該黨候選人則不上色`,
       });
     }
-    cmpDefs.push({
-      id: "cmp:turnout", label: "投票率變化", group: "比較", kind: "div", center: 0, low: theme.divLow, high: theme.divHigh, pp: true,
-      value: (id, ctx) => {
-        const c = ctx.cmp, cid = c && cmpId(c, id);
-        const r = res(id, ctx), q = c && cid ? c.results.get(cid) : undefined;
-        return r && q && r.electors && q.electors ? r.voted / r.electors - q.voted / q.electors : null;
-      },
-      format: fmtPPshort, description: `投票率減去${cmp.name}的投票率（百分點）`,
-    });
     // 催票率 (votes ÷ electors): unlike the share it does not rise just because
     // others stayed home, and unlike the count it does not follow population.
     for (const it of comparableItems(contest)) {
@@ -785,7 +778,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       const name = it.partyId < 0 ? it.name : SHORT_PARTY[it.partyId] ?? it.name;
       const low = [90, 267].includes(it.partyId) ? theme.divHigh : theme.divLow;
       cmpDefs.push({
-        id: `cmp:m:${it.partyId}`, label: `${name}催票率變化`, group: "比較", kind: "div", center: 0, low, high: it.color, pp: true,
+        id: `cmp:m:${it.partyId}`, label: `${name}催票率變化`, group: "比較", sub: "催票率與投票率", kind: "div", center: 0, low, high: it.color, pp: true,
         value: (id, ctx) => {
           const c = ctx.cmp, cid = c && cmpId(c, id);
           if (!c || !cid) return null;
@@ -796,6 +789,15 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
         description: `${name}催票率（得票數 ÷ 選舉人數）減去${cmp.name}的催票率（百分點）；任一場在該地沒有該黨候選人則不上色`,
       });
     }
+    cmpDefs.push({
+      id: "cmp:turnout", label: "投票率變化", group: "比較", sub: "催票率與投票率", kind: "div", center: 0, low: theme.divLow, high: theme.divHigh, pp: true,
+      value: (id, ctx) => {
+        const c = ctx.cmp, cid = c && cmpId(c, id);
+        const r = res(id, ctx), q = c && cid ? c.results.get(cid) : undefined;
+        return r && q && r.electors && q.electors ? r.voted / r.electors - q.voted / q.electors : null;
+      },
+      format: fmtPPshort, description: `投票率減去${cmp.name}的投票率（百分點）`,
+    });
     // Votes: the change in % (a raw count mostly tracks how big an area is).
     const fmtChange = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
     for (const it of comparableItems(contest)) {
@@ -803,7 +805,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       const name = it.partyId < 0 ? it.name : SHORT_PARTY[it.partyId] ?? it.name;
       const low = [90, 267].includes(it.partyId) ? theme.divHigh : theme.divLow;
       cmpDefs.push({
-        id: `cmp:v:${it.partyId}`, label: `${name}得票數增減`, group: "比較", kind: "div", center: 0, low, high: it.color, pp: true,
+        id: `cmp:v:${it.partyId}`, label: `${name}得票數增減`, group: "比較", sub: "票數", kind: "div", center: 0, low, high: it.color, pp: true,
         value: (id, ctx) => {
           const c = ctx.cmp, cid = c && cmpId(c, id);
           if (!c || !cid) return null;
@@ -815,7 +817,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       });
     }
     cmpDefs.push({
-      id: "cmp:voted", label: "投票數增減", group: "比較", kind: "div", center: 0, low: theme.divLow, high: theme.divHigh, pp: true,
+      id: "cmp:voted", label: "投票數增減", group: "比較", sub: "票數", kind: "div", center: 0, low: theme.divLow, high: theme.divHigh, pp: true,
       value: (id, ctx) => {
         const c = ctx.cmp, cid = c && cmpId(c, id);
         const r = res(id, ctx), q = c && cid ? c.results.get(cid) : undefined;
@@ -823,7 +825,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       },
       format: fmtChange, description: `投票數與${cmp.name}相比的增減（%）`,
     }, {
-      id: "cmp:flip", label: "領先政黨翻轉", group: "比較", kind: "flip",
+      id: "cmp:flip", label: "領先政黨翻轉", group: "比較", sub: "得票率", kind: "flip",
       value: (id, ctx) => {
         const c = ctx.cmp, cid = c && cmpId(c, id);
         if (!c || !cid) return null;

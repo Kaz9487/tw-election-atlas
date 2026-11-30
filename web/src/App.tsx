@@ -840,13 +840,17 @@ export default function App() {
               <span className="metric-picker-label">地圖顯示</span>
               {ov ? <span>{ov.kind === "recall" ? "罷免結果" : "當選人政黨"}</span> : (
               <select aria-label="地圖顯示" value={def.id} onChange={(e) => setMetricId(e.target.value)}>
-                {(["選舉", "比較", "基本盤", "人口", "人口比較"] as const).filter((g) => defs.some((d) => d.group === g)).map((g) => (
-                  <optgroup key={g} label={g}>
-                    {defs.filter((d) => d.group === g).map((d) => (
-                      <option key={d.id} value={d.id}>{d.label}</option>
-                    ))}
-                  </optgroup>
-                ))}
+                {/* One optgroup per group, or per sub-group (「比較・得票率」) where it has them. */}
+                {(["選舉", "比較", "基本盤", "人口", "人口比較"] as const).flatMap((g) => {
+                  const inG = defs.filter((d) => d.group === g);
+                  return [...new Set(inG.map((d) => d.sub))].map((sb) => (
+                    <optgroup key={`${g}|${sb ?? ""}`} label={sb ? `${g}・${sb}` : g}>
+                      {inG.filter((d) => d.sub === sb).map((d) => (
+                        <option key={d.id} value={d.id}>{d.label}</option>
+                      ))}
+                    </optgroup>
+                  ));
+                })}
               </select>)}
               <button type="button" className="legend-toggle" onClick={() => setLegendOpen((o) => !o)}
                       aria-expanded={legendOpen} title={legendOpen ? "收合圖例" : "展開圖例"}>
