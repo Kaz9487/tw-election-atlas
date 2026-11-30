@@ -24,6 +24,11 @@ export interface Theme {
   /** Sequential ramps for non-party metrics: OKLab lightness / chroma, from → to. */
   seqL: [number, number];
   seqC: [number, number];
+  /** Diverging maps, each side from the step next to the middle to the far
+   *  end: OKLab lightness / chroma. Even the first step keeps its hue, so a
+   *  small gain and a small loss never both look grey. */
+  divL: [number, number];
+  divC: [number, number];
   ageHue: string;
   turnoutHue: string;
   divLow: string;   // sex ratio < 100 (more women)
@@ -64,6 +69,8 @@ export const THEMES: Record<ThemeName, Theme> = {
     },
     seqL: [0.95, 0.5],
     seqC: [0.3, 1],
+    divL: [0.85, 0.52],
+    divC: [0.6, 1],
     ageHue: "#6250d6",
     turnoutHue: "#c98500",
     divLow: "#eb6834",
@@ -94,6 +101,9 @@ export const THEMES: Record<ThemeName, Theme> = {
     shareScale: { kind: "continuous", min: 0, max: 0.6, ticks: [0, 0.2, 0.4, 0.6] },
     seqL: [0.9, 0.5],
     seqC: [0.35, 1],
+    // On the dark ground a bigger change is brighter (it rises out of the grey).
+    divL: [0.55, 0.8],
+    divC: [0.7, 1],
     ageHue: "#9085e9",
     turnoutHue: "#c98500",
     divLow: "#d95926",

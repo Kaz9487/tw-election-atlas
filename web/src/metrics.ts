@@ -1,5 +1,5 @@
 // Map metrics: how each area's value is computed and coloured.
-import { hexToRgb, lightnessRamp, mix, ramp, type RGB } from "./color";
+import { hexToRgb, lightnessRamp, mix, type RGB } from "./color";
 import type { Candidate, District, DistrictKind, ElectionMeta, ElectionRow, HistoryIndex, HistoryRow, PopRow } from "./data";
 import { isYesNo } from "./data";
 import type { Theme } from "./theme";
@@ -7,6 +7,15 @@ import type { Theme } from "./theme";
 // Pale = low value, deep/saturated = high value, as in conventional election maps.
 function seqSteps(hue: string, n: number, theme: Theme): string[] {
   const [l0, l1] = theme.seqL, [c0, c1] = theme.seqC;
+  const t = (i: number) => (n === 1 ? 1 : i / (n - 1));
+  return lightnessRamp(hue,
+    Array.from({ length: n }, (_, i) => l0 + (l1 - l0) * t(i)),
+    Array.from({ length: n }, (_, i) => c0 + (c1 - c0) * t(i)));
+}
+
+/** One side of a diverging scale, nearest the middle first. */
+function divSteps(hue: string, n: number, theme: Theme): string[] {
+  const [l0, l1] = theme.divL, [c0, c1] = theme.divC;
   const t = (i: number) => (n === 1 ? 1 : i / (n - 1));
   return lightnessRamp(hue,
     Array.from({ length: n }, (_, i) => l0 + (l1 - l0) * t(i)),
@@ -1118,10 +1127,12 @@ export function buildScale(def: MetricDef, ids: string[], ctx: Context, theme: T
     if (def.pp) { const s = Math.max(1, Math.ceil((d * 100) / per)); step = (s > 1 && s % 2 ? s + 1 : s) / 100; }
     const ks = Array.from({ length: per * 2 }, (_, i) => i - per + 0.5);
     const thresholds = ks.map((k) => mid + k * step);
+    // Not a blend through the grey middle: that left the steps next to it
+    // nearly grey on both sides, so small gains and losses looked alike.
     const colors = [
-      ...ramp(def.low ?? theme.divLow, theme.divMid, per + 1).slice(0, per),
+      ...divSteps(def.low ?? theme.divLow, per, theme).reverse(),
       theme.divMid,
-      ...ramp(theme.divMid, def.high ?? theme.divHigh, per + 1).slice(1),
+      ...divSteps(def.high ?? theme.divHigh, per, theme),
     ];
     const rgb = colors.map(hexToRgb);
     const f = def.pp
