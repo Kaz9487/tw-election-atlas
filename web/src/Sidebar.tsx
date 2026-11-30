@@ -21,7 +21,8 @@ interface Props {
   onHover: (id: string | null) => void;
   /** The election compared with: shares here in both, and both turnouts. */
   compare?: { name: string;
-              rows: { name: string; color: string; now: number | null; then: number | null; nowVotes: number | null; thenVotes: number | null }[];
+              rows: { name: string; color: string; now: number | null; then: number | null; nowVotes: number | null; thenVotes: number | null;
+                      nowMob: number | null; thenMob: number | null }[];
               turnout: readonly [number | null, number | null] | null;
               voted: readonly [number, number] | null;
               /** Population at both dates (null for the same month). */
@@ -427,7 +428,7 @@ function monthsBetween(date: string, rocYm: string) {
 /** This election beside the one compared with, by party, in percentage points. */
 function CompareTable({ compare }: { compare: NonNullable<Props["compare"]> }) {
   // Shares (change in points) or vote counts (change in votes and %).
-  const [mode, setMode] = useState<"share" | "votes">("share");
+  const [mode, setMode] = useState<"share" | "mob" | "votes">("share");
   const pct = (v: number | null) => (v == null ? "—" : fmtPct(v));
   // Large counts in 萬 so four columns fit a narrow sidebar.
   const int = (v: number | null) => (v == null ? "—" : v >= 100000 ? `${(v / 10000).toFixed(1)}萬` : fmtInt(v));
@@ -448,9 +449,9 @@ function CompareTable({ compare }: { compare: NonNullable<Props["compare"]> }) {
       <div className="cmp-head">
         <h3>對照 {compare.name}</h3>
         <div className="seg cmp-mode" role="radiogroup" aria-label="對照方式">
-          {(["share", "votes"] as const).map((m) => (
+          {(["share", "mob", "votes"] as const).map((m) => (
             <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>
-              {m === "share" ? "得票率" : "得票數"}
+              {m === "share" ? "得票率" : m === "mob" ? "催票率" : "得票數"}
             </button>
           ))}
         </div>
@@ -466,6 +467,8 @@ function CompareTable({ compare }: { compare: NonNullable<Props["compare"]> }) {
                 <td><span className="key" style={{ background: x.color }} aria-hidden />{x.name}</td>
                 {votes
                   ? <><td>{int(x.nowVotes)}</td><td>{int(x.thenVotes)}</td><td>{vdelta(x.nowVotes, x.thenVotes)}</td></>
+                  : mode === "mob"
+                  ? <><td>{pct(x.nowMob)}</td><td>{pct(x.thenMob)}</td><td>{delta(x.nowMob, x.thenMob)}</td></>
                   : <><td>{pct(x.now)}</td><td>{pct(x.then)}</td><td>{delta(x.now, x.then)}</td></>}
               </tr>
             ))}
@@ -487,6 +490,8 @@ function CompareTable({ compare }: { compare: NonNullable<Props["compare"]> }) {
       )}
       <p className="note">{votes
         ? "依政黨對照得票數（同黨候選人合計），變化為票數與百分比；"
+        : mode === "mob"
+        ? "依政黨對照催票率（得票數 ÷ 選舉人數），變化以百分點計，不受其他人是否出來投票影響；"
         : "依政黨對照得票率，變化以百分點計；"}該黨在其中一場沒有候選人時以「—」表示。地圖顯示的「比較」類可看各地的變化。</p>
     </section>
   );

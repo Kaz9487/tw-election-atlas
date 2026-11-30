@@ -50,7 +50,7 @@
 
 ## 對照選舉
 
-前端的「對照」選單（`App.tsx` 的 `cmpChoice`／`cmpSlug`，預設上一屆同類型）載入另一場選舉的 meta 與 summary，地圖到村里時再載入它該縣市的村里檔。`metrics.ts` 的 `comparableItems` 取兩場可對照的項目（總統、公投為候選人，其他為各黨合計 `Contest.parties`），依政黨代碼（`color_party` 優先）配對；`metricDefs` 在有對照時加「比較」類：各黨得票率變化與投票率變化（`kind: "div"`，以 0 為中心、百分點，每側 4 級）、各黨得票數增減與投票數增減（%，`cmp:v:<政黨>`、`cmp:voted`）、領先政黨翻轉（`kind: "flip"`）。地區依代碼對照，議員／立委選區只在兩場的選區組成相同時對照（`Compare.sameDistricts`）。側欄的對照表由 `compareAt` 產生。對照選舉的人口（其 `population_month` 的 summary、村里檔，議員／立委另含 `district_pop.json`）一併載入；兩場人口月份不同時加「人口比較」類（`cmp:pop`、`cmp:share65`、`cmp:share2039`、`cmp:median`），側欄由 `comparePopAt` 列出兩個月份的人口、年齡比例、中位年齡與性別比。
+前端的「對照」選單（`App.tsx` 的 `cmpChoice`／`cmpSlug`，預設上一屆同類型）載入另一場選舉的 meta 與 summary，地圖到村里時再載入它該縣市的村里檔。`metrics.ts` 的 `comparableItems` 取兩場可對照的項目（總統、公投為候選人，其他為各黨合計 `Contest.parties`），依政黨代碼（`color_party` 優先）配對；`metricDefs` 在有對照時加「比較」類：各黨得票率變化與投票率變化（`kind: "div"`，以 0 為中心、百分點，每側 4 級）、各黨催票率變化（`cmp:m:<政黨>`，`partyMob`：得票數 ÷ 選舉人數，百分點；議員／立委只計一般選區，選舉人數 × 一般選區有效票 ÷ 有效票）、各黨得票數增減與投票數增減（%，`cmp:v:<政黨>`、`cmp:voted`）、領先政黨翻轉（`kind: "flip"`）。地區依代碼對照，議員／立委選區只在兩場的選區組成相同時對照（`Compare.sameDistricts`）。側欄的對照表由 `compareAt` 產生，可切換得票率、催票率、得票數。對照選舉的人口（其 `population_month` 的 summary、村里檔，議員／立委另含 `district_pop.json`）一併載入；兩場人口月份不同時加「人口比較」類（`cmp:pop`、`cmp:share65`、`cmp:share2039`、`cmp:median`），側欄由 `comparePopAt` 列出兩個月份的人口、年齡比例、中位年齡與性別比。
 
 - **與上屆比較**：縣市長在區域、全國層級以當選縣市數呈現（地圖也依此上色）；縣市長與議員在縣市、區域、全國層級列出與上一屆同類選舉相比的當選席次增減（依政黨代碼比對；上屆有席次、本屆未提名的政黨也列出）。選區每屆會調整，所以鄉鎮市區與村里不做比較。2014 是最早一屆，沒有比較。
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import DeckGL from "@deck.gl/react";
+import DeckGL, { type DeckGLRef } from "@deck.gl/react";
 import { GeoJsonLayer, PathLayer } from "@deck.gl/layers";
 import {
   AmbientLight, DirectionalLight, FlyToInterpolator, LightingEffect, LinearInterpolator, WebMercatorViewport,
@@ -69,6 +69,7 @@ function rings(features: AreaFeature[], z: number): Outline[] {
 // against each other (the grey context counties sit right under the areas).
 // Draw them in layer order instead — only the raised blocks need depth.
 const FLAT = { depthCompare: "always", depthWriteEnabled: false } as const;
+const CAN_HOVER = window.matchMedia("(hover: hover)").matches;
 const TILT = 40; // default pitch in 3D mode
 const INITIAL: MapViewState = { longitude: 120.9, latitude: 23.7, zoom: 6.6, pitch: TILT, bearing: 0 };
 
@@ -104,6 +105,9 @@ export default function MapView({ features, major, hoverScale, context, bbox, co
     // Debounced: while the sidebar divider is dragged the map resizes
     // continuously; re-frame the view once it settles, not on every pixel.
     let timer = 0;
+    // Measure once right away, so the first fit uses the real size, not the placeholder.
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) setSize({ width: r.width, height: r.height });
     const ro = new ResizeObserver(([e]) => {
       window.clearTimeout(timer);
       const { width, height } = e.contentRect;
@@ -123,9 +127,11 @@ export default function MapView({ features, major, hoverScale, context, bbox, co
     if (!bbox || size.width < 50 || size.height < 50) return;
     const vp = new WebMercatorViewport({ width: size.width, height: size.height });
     // Leave room for the breadcrumb (top) and the legend (bottom-left).
+    // A phone has no hint row and starts with the legend folded, so it needs less.
+    const phone = size.width < 600;
     const padding = {
-      top: Math.min(110, size.height * 0.3), // breadcrumb, hint and control rows
-      bottom: Math.min(110, size.height * 0.18),
+      top: Math.min(phone ? 76 : 110, size.height * 0.3), // breadcrumb, hint and control rows
+      bottom: Math.min(phone ? 52 : 110, size.height * 0.18),
       left: size.width * 0.06,
       right: size.width * 0.06,
     };
@@ -246,6 +252,9 @@ export default function MapView({ features, major, hoverScale, context, bbox, co
         getLineWidth: fine,
       },
       onHover: (info: PickingInfo) => {
+        // Phones have no hover: a tap opens the area, and the mouse move the
+        // browser fakes after the tap would leave a tooltip stuck on screen.
+        if (!CAN_HOVER) return;
         const f = info.object as AreaFeature | undefined;
         onHover(f ? f.properties.id : null, info.x, info.y);
       },
@@ -292,9 +301,22 @@ export default function MapView({ features, major, hoverScale, context, bbox, co
     }),
   ];
 
+  // deck.gl builds its picking buffer on the first pick. A mouse hovers before it
+  // clicks, but on a phone the first tap is that first pick and comes back empty,
+  // so the tap is lost. Pick once after the first draw to get it ready.
+  const deckRef = useRef<DeckGLRef>(null);
+  const warmed = useRef(false);
+  const warmUp = () => {
+    if (warmed.current || !features.length) return;
+    warmed.current = true;
+    deckRef.current?.pickObject({ x: 1, y: 1 });
+  };
+
   return (
     <div ref={ref} className="map" onMouseLeave={() => onHover(null, 0, 0)}>
       <DeckGL
+        ref={deckRef}
+        onAfterRender={warmUp}
         viewState={viewState}
         onViewStateChange={({ viewState: v }) => setViewState(v as MapViewState)}
         controller={{ dragRotate: true, touchRotate: true }}

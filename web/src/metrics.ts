@@ -652,6 +652,19 @@ export function partyVotes(c: Contest, results: Map<string, ElectionRow>, id: st
   return v || null;
 }
 
+/** A party's 催票率: its votes ÷ electors, or null where it had none there.
+ *  Legislators / councillors count ordinary districts only, so electors are
+ *  estimated as electors × that kind's valid ballots ÷ all valid ballots
+ *  (as in the 基本盤 chart). */
+export function partyMob(c: Contest, results: Map<string, ElectionRow>, id: string, partyId: number): number | null {
+  const r = results.get(id);
+  const v = partyVotes(c, results, id, partyId);
+  if (!r || v == null || !r.electors) return null;
+  const kind = comparableItems(c).find((it) => it.partyId === partyId)?.valid;
+  const part = kind && r.validBy && r.valid ? r.validBy[kind] / r.valid : 1;
+  return part ? v / (r.electors * part) : null;
+}
+
 /** The comparable line with most votes in an area. */
 export function leaderAt(c: Contest, results: Map<string, ElectionRow>, id: string): Item | undefined {
   const r = results.get(id);
@@ -674,7 +687,7 @@ export function compareAt(ctx: Context, id: string) {
   if (!r || !q) return { rows: [], turnout: null, voted: null };
   const seen = new Set<number>();
   const rows: { name: string; color: string; now: number | null; then: number | null;
-                nowVotes: number | null; thenVotes: number | null }[] = [];
+                nowVotes: number | null; thenVotes: number | null; nowMob: number | null; thenMob: number | null }[] = [];
   for (const it of [...comparableItems(ctx.contest), ...comparableItems(cmp.contest)]) {
     if (seen.has(it.partyId)) continue;
     seen.add(it.partyId);
@@ -682,7 +695,8 @@ export function compareAt(ctx: Context, id: string) {
     if ((now ?? 0) < 0.01 && (then ?? 0) < 0.01) continue;
     const name = it.partyId < 0 ? it.name : SHORT_PARTY[it.partyId] ?? (it.sub && it.sub.length < 8 ? it.sub : it.name);
     rows.push({ name, color: it.color, now, then,
-                nowVotes: partyVotes(ctx.contest, ctx.results, id, it.partyId), thenVotes: partyVotes(cmp.contest, cmp.results, cid!, it.partyId) });
+                nowVotes: partyVotes(ctx.contest, ctx.results, id, it.partyId), thenVotes: partyVotes(cmp.contest, cmp.results, cid!, it.partyId),
+                nowMob: partyMob(ctx.contest, ctx.results, id, it.partyId), thenMob: partyMob(cmp.contest, cmp.results, cid!, it.partyId) });
   }
   rows.sort((a, b) => (b.now ?? 0) - (a.now ?? 0));
   return { rows, turnout: [r.electors ? r.voted / r.electors : null, q.electors ? q.voted / q.electors : null] as const,
@@ -764,6 +778,24 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       },
       format: fmtPPshort, description: `投票率減去${cmp.name}的投票率（百分點）`,
     });
+    // 催票率 (votes ÷ electors): unlike the share it does not rise just because
+    // others stayed home, and unlike the count it does not follow population.
+    for (const it of comparableItems(contest)) {
+      if (!there.has(it.partyId) || (it.share ?? 1) < 0.01 || cmpDefs.some((d) => d.id === `cmp:m:${it.partyId}`)) continue;
+      const name = it.partyId < 0 ? it.name : SHORT_PARTY[it.partyId] ?? it.name;
+      const low = [90, 267].includes(it.partyId) ? theme.divHigh : theme.divLow;
+      cmpDefs.push({
+        id: `cmp:m:${it.partyId}`, label: `${name}催票率變化`, group: "比較", kind: "div", center: 0, low, high: it.color, pp: true,
+        value: (id, ctx) => {
+          const c = ctx.cmp, cid = c && cmpId(c, id);
+          if (!c || !cid) return null;
+          const now = partyMob(ctx.contest, ctx.results, id, it.partyId), then = partyMob(c.contest, c.results, cid, it.partyId);
+          return now == null || then == null ? null : now - then;
+        },
+        format: fmtPPshort,
+        description: `${name}催票率（得票數 ÷ 選舉人數）減去${cmp.name}的催票率（百分點）；任一場在該地沒有該黨候選人則不上色`,
+      });
+    }
     // Votes: the change in % (a raw count mostly tracks how big an area is).
     const fmtChange = (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
     for (const it of comparableItems(contest)) {

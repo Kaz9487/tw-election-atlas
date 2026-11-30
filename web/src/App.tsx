@@ -19,6 +19,23 @@ const SIDEBAR_KEY = "tw-election-sidebar-w";
 // Keep the map at least 480px wide so its controls never collide.
 const clampSidebar = (w: number) => Math.round(Math.max(300, Math.min(w, window.innerWidth - 480)));
 
+/** Phones and narrow windows: the details panel becomes a sheet under the map. */
+const NARROW = "(max-width: 900px)";
+const isNarrow = () => window.matchMedia(NARROW).matches;
+function useNarrow() {
+  const [narrow, setNarrow] = useState(isNarrow);
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW);
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+/** Sheet height: folded shows just the area name; it never covers the map controls. */
+const SHEET_MIN = 76;
+const sheetDefault = () => Math.round(window.innerHeight * 0.42);
+
 const LEVELS: Level[] = ["country", "region", "county", "town", "village"];
 /** Councillors and legislators: counties divide into electoral districts;
  *  a district of several townships divides into them, then villages. */
@@ -88,8 +105,11 @@ export default function App() {
   const [loadingLevel, setLoadingLevel] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [themeName, setThemeName] = useState<ThemeName>(initialTheme);
-  const [legendOpen, setLegendOpen] = useState(true);
-  const [flat, setFlat] = useState(false);
+  const narrow = useNarrow();
+  // On a phone the legend starts folded and the map flat (no hover to lift areas).
+  const [legendOpen, setLegendOpen] = useState(() => !isNarrow());
+  const [flat, setFlat] = useState(isNarrow);
+  const [sheetH, setSheetH] = useState(sheetDefault);
   const [resetCount, setResetCount] = useState(0);
   const [sidebarW, setSidebarW] = useState(() => {
     const saved = Number(localStorage.getItem(SIDEBAR_KEY));
@@ -100,19 +120,25 @@ export default function App() {
   useEffect(() => { localStorage.setItem(SIDEBAR_KEY, String(sidebarW)); }, [sidebarW]);
 
   // Drag the divider to resize the sidebar; double-click restores the default.
+  // On a phone it is the sheet's handle: drag it up or down, tap to fold / unfold.
+  const dragStart = useRef({ y: 0, moved: false });
   const onDividerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    dragStart.current = { y: e.clientY, moved: false };
     setDragging(true);
   };
   const onDividerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragging || !mainRef.current) return;
-    const right = mainRef.current.getBoundingClientRect().right;
-    setSidebarW(clampSidebar(right - e.clientX - 3));
+    const r = mainRef.current.getBoundingClientRect();
+    if (!narrow) { setSidebarW(clampSidebar(r.right - e.clientX - 3)); return; }
+    if (Math.abs(e.clientY - dragStart.current.y) > 6) dragStart.current.moved = true;
+    if (dragStart.current.moved) setSheetH(Math.round(Math.max(SHEET_MIN, Math.min(r.bottom - e.clientY - 11, r.height - 150))));
   };
   const onDividerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.currentTarget.releasePointerCapture(e.pointerId);
     setDragging(false);
+    if (narrow && !dragStart.current.moved) setSheetH((h) => (h > SHEET_MIN + 20 ? SHEET_MIN : sheetDefault()));
   };
   const theme = THEMES[themeName];
   useEffect(() => {
@@ -621,6 +647,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <h1>台灣選舉地圖</h1>
+        <div className="topbar-controls">
         <div className="theme-toggle type-toggle" role="radiogroup" aria-label="選舉類型">
           {GROUPS.filter((g) => g.types.some((ty) => yearsOf(ty).length)).map((g) => {
             const on = g.types.includes(entry.type);
@@ -685,6 +712,7 @@ export default function App() {
             </select>
           </label>
         )}
+        </div>
         <div className="theme-toggle" role="radiogroup" aria-label="地圖風格">
           {(["light", "dark"] as const).map((t) => (
             <button key={t} role="radio" aria-checked={themeName === t} className={themeName === t ? "on" : ""}
@@ -697,7 +725,7 @@ export default function App() {
       </header>
 
       <main ref={mainRef} className={`main${dragging ? " resizing" : ""}`}
-            style={{ ["--sidebar-w" as string]: `${sidebarW}px` }}>
+            style={{ ["--sidebar-w" as string]: `${sidebarW}px`, ["--sheet-h" as string]: `${sheetH}px` }}>
         <div className="map-col">
           {/* Breadcrumb, hint and map controls stacked in normal flow, so a long
               breadcrumb pushes the rows below it down instead of overlapping. */}
@@ -735,7 +763,7 @@ export default function App() {
                   <button role="radio" aria-checked={!flat} aria-label="立體" title="立體（滑過的地區會升高）"
                           className={!flat ? "on" : ""} onClick={() => setFlat(false)}>3D</button>
                 </div>
-                <button className="reset" onClick={() => { setFlat(false); setResetCount((n) => n + 1); }}
+                <button className="reset" onClick={() => { setFlat(narrow); setResetCount((n) => n + 1); }}
                         title="重設視角：回到正北朝上、預設傾斜" aria-label="重設視角">↺</button>
               </div>
             </div>
@@ -860,10 +888,11 @@ export default function App() {
           </div>
         </div>
 
-        <div className={`divider${dragging ? " dragging" : ""}`} role="separator" aria-orientation="vertical"
-             aria-label="拖曳調整側欄寬度，雙擊恢復預設" title="拖曳調整寬度 · 雙擊恢復預設"
+        <div className={`divider${dragging ? " dragging" : ""}`} role="separator" aria-orientation={narrow ? "horizontal" : "vertical"}
+             aria-label={narrow ? "拖曳調整面板高度，點一下收合或展開" : "拖曳調整側欄寬度，雙擊恢復預設"}
+             title={narrow ? undefined : "拖曳調整寬度 · 雙擊恢復預設"}
              onPointerDown={onDividerDown} onPointerMove={onDividerMove} onPointerUp={onDividerUp}
-             onDoubleClick={() => setSidebarW(SIDEBAR_DEFAULT)} />
+             onDoubleClick={() => { if (!narrow) setSidebarW(SIDEBAR_DEFAULT); }} />
 
         {ov ? (
           <YearPanel data={ov} partyColor={partyColor} onOpen={openCase}

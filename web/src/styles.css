@@ -228,12 +228,47 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   padding: 6px 14px; cursor: pointer;
 }
 
-/* ---- small screens: map on top, details below ---- */
+/* On wide screens the election pickers sit directly in the top bar. */
+.topbar-controls { display: contents; }
+
+/* ---- small screens (phones): the map fills the screen, details in a sheet below ----
+   The page itself never scrolls: a finger on the map moves the map, a finger on
+   the sheet scrolls the sheet, and the handle between them resizes it. */
 @media (max-width: 900px) {
-  .main { grid-template-columns: 1fr; grid-template-rows: 60vh auto; overflow-y: auto; }
-  .divider { display: none; }
-  .sidebar { border-left: none; border-top: 1px solid var(--border); overflow: visible; }
+  .app { height: 100dvh; }
+  .topbar { flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px 6px; }
+  .topbar h1 { flex: 1; font-size: 15px; }
+  .about-btn { padding: 3px 8px; }
+  /* Election pickers: one row that scrolls sideways, faded at the right edge. */
+  .topbar-controls {
+    order: 1; flex: 1 0 100%; display: flex; align-items: center; gap: 8px; position: relative; /* clips the hidden labels too */
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+    margin: 0 -10px; padding: 0 28px 2px 10px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .topbar-controls::-webkit-scrollbar { display: none; }
+  .topbar-controls > * { flex: none; }
+  .provisional-badge { display: none; }
+
+  /* The sheet never leaves the map less than 150px (e.g. after turning the phone sideways). */
+  .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 22px clamp(76px, var(--sheet-h, 42vh), calc(100% - 172px)); }
+  .divider { cursor: row-resize; border-left: none; border-top: 1px solid var(--border); background: var(--page); }
+  .divider::before { left: 0; right: 0; top: -10px; bottom: -6px; }
+  .divider::after { top: 50%; left: 50%; width: 40px; height: 4px; margin: -2px 0 0 -20px; }
+  .sidebar { border-left: none; padding: 4px 14px 24px; overscroll-behavior: contain; }
+
+  .map-top { left: 8px; right: 8px; top: 8px; }
   .map-top .hint { display: none; }
+  .map-controls { flex-wrap: wrap; row-gap: 6px; }
+  .unit-picker-label { display: none; }
+  .unit-picker button, .view-controls .seg button, .view-controls .reset { padding: 4px 8px; white-space: nowrap; }
+  .legend { left: 8px; bottom: 8px; width: min(300px, calc(100% - 16px)); }
+}
+
+/* Touch screens: no double-tap zoom on buttons; 16px selects so iOS does not zoom in on them. */
+@media (pointer: coarse) {
+  button, select, [role="radio"] { touch-action: manipulation; }
+  select, .metric-picker select { font-size: 16px; }
 }
 
 /* ---- light / dark switch ---- */
