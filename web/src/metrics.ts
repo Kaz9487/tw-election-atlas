@@ -726,6 +726,8 @@ export interface MetricDef {
   low?: string;
   high?: string;
   pp?: boolean;
+  /** kind "seq": a head count, binned 1–2–3–5 (areas differ by orders of magnitude). */
+  count?: boolean;
   /** kind "party": the contest item (candidate or party) shown. */
   itemKey?: string;
   value: (id: string, ctx: Context) => number | null;
@@ -957,6 +959,11 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       format: (v) => fmtPct(v), description: "投票數 ÷ 選舉人數",
     },
     {
+      id: "popTotal", label: "戶籍人口", group: "人口", kind: "seq", hue: theme.ageHue, count: true,
+      value: (id, ctx) => pop(id, ctx)?.total || null,
+      format: (v) => `${fmtInt(v)} 人`, description: "戶籍人口數；各地人數相差很大，級距以倍數遞增",
+    },
+    {
       id: "share65", label: "65歲以上比例", group: "人口", kind: "seq", hue: theme.ageHue,
       value: (id, ctx) => pop(id, ctx)?.share65 ?? null,
       format: (v) => fmtPct(v), description: "戶籍人口中 65 歲以上的比例",
@@ -1150,6 +1157,36 @@ export function buildScale(def: MetricDef, ids: string[], ctx: Context, theme: T
     };
   }
 
+  if (def.count) {
+    // Head counts span orders of magnitude: round edges (1, 1.5, 2, 3, 5, 7
+    // times a power of ten), coarser while there are more than seven.
+    const series = [[1, 1.5, 2, 3, 5, 7], [1, 2, 3, 5], [1, 2, 5], [1, 3], [1]];
+    const within = (ms: number[]) => {
+      const out: number[] = [];
+      for (let p = 10 ** Math.floor(Math.log10(Math.max(lo, 1))); p <= hi; p *= 10)
+        for (const m of ms) if (m * p > lo && m * p < hi) out.push(m * p);
+      return out;
+    };
+    let edges = within(series[0]);
+    for (const ms of series.slice(1)) { if (edges.length <= 7) break; edges = within(ms); }
+    if (edges.length < 2) {
+      // One area, or all alike: two steps around it.
+      const b = 10 ** Math.floor(Math.log10(Number.isFinite(lo) && lo >= 1 ? lo : 1));
+      edges = [b, 2 * b];
+    }
+    const n = edges.length + 1;
+    const colors = seqSteps(def.hue ?? theme.ageHue, n, theme);
+    const rgb = colors.map(hexToRgb);
+    const num = (v: number) => (v >= 1e4 ? `${+(v / 1e4).toFixed(1)}萬` : v.toLocaleString("zh-TW"));
+    return {
+      color: (v) => (v == null || !Number.isFinite(v) ? NO_DATA : rgb[edges.filter((t) => v >= t).length]),
+      legend: [colors.map((c, i) => ({
+        color: c,
+        // Each cell's lower edge only: ranges of big numbers don't fit the cells.
+        label: i === 0 ? `<${num(edges[0])}` : i === n - 1 ? `≥${num(edges[i - 1])}` : num(edges[i - 1]),
+      }))],
+    };
+  }
   // Sequential: equal-width bins with round edges covering the 2nd–98th percentile.
   let step = niceStep(Math.max((hi - lo) / 6, 1e-4));
   let start = Math.floor(lo / step) * step;
