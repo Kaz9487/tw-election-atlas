@@ -11,7 +11,7 @@ import {
   type Area, type AreaFeature, type ElectionIndexEntry, type ElectionMeta, type ElectionRow, type ElectionType,
   type ByeCase, type District, type ElectionRow as Row, type Level, type PopRow, type RecallCase, type YearView, type YearViewEntry,
 } from "./data";
-import { buildContest, buildScale, electionStats, fmtPct, leaderItems, metricDefs, overviewScale, seatMapAt, shortParty, compareAt, comparePopAt, type BaseData, type Compare, type Context } from "./metrics";
+import { areaKm2, buildContest, buildScale, electionStats, fmtPct, leaderItems, metricDefs, overviewScale, seatMapAt, shortParty, compareAt, comparePopAt, type BaseData, type Compare, type Context } from "./metrics";
 import { THEMES, initialTheme, saveTheme, type ThemeName } from "./theme";
 
 const SIDEBAR_DEFAULT = 420;
@@ -531,7 +531,8 @@ export default function App() {
   const defs = useMemo(() => (meta && contest ? metricDefs(meta, contest, theme, cmp, base) : []), [meta, contest, theme, cmp, base]);
   // "cmp:auto": the first comparison map, right after picking an election to compare with.
   const def = defs.find((d) => d.id === metricId) ?? (metricId === "cmp:auto" ? defs.find((d) => d.group === "比較") : undefined) ?? defs[0];
-  const ctx: Context | null = meta && contest ? { meta, contest, results, pop, cmp, base } : null;
+  const area = useMemo(() => new Map(features.map((f) => [f.properties.id, areaKm2(f.geometry)])), [features]);
+  const ctx: Context | null = meta && contest ? { meta, contest, results, pop, cmp, base, area } : null;
   const ids = useMemo(() => features.map((f) => f.properties.id), [features]);
   const scale = useMemo(() => (def && ctx ? buildScale(def, ids, ctx, theme) : null), [def, ids, results, pop, theme, contest, cmp, base]); // eslint-disable-line react-hooks/exhaustive-deps
   const colorOf = useCallback((id: string) => scale!.color(def!.value(id, ctx!), id), [scale]); // eslint-disable-line react-hooks/exhaustive-deps

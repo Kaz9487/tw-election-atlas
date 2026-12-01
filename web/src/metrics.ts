@@ -3,6 +3,20 @@ import { hexToRgb, lightnessRamp, mix, type RGB } from "./color";
 import type { Candidate, District, DistrictKind, ElectionMeta, ElectionRow, HistoryIndex, HistoryRow, PopRow } from "./data";
 import { isYesNo } from "./data";
 import type { Theme } from "./theme";
+import type { Geometry } from "geojson";
+
+/** An outline's area in km² on the sphere, holes subtracted. */
+export function areaKm2(g: Geometry): number {
+  const R = 6371.0088, rad = Math.PI / 180;
+  const ring = (r: number[][]) => {
+    let s = 0;
+    for (let i = 0; i + 1 < r.length; i++)
+      s += (r[i + 1][0] - r[i][0]) * rad * (2 + Math.sin(r[i][1] * rad) + Math.sin(r[i + 1][1] * rad));
+    return (Math.abs(s) * R * R) / 2;
+  };
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+  return polys.reduce((a, p) => a + p.reduce((b, r, i) => b + (i ? -1 : 1) * ring(r), 0), 0);
+}
 
 // Pale = low value, deep/saturated = high value, as in conventional election maps.
 function seqSteps(hue: string, n: number, theme: Theme): string[] {
@@ -527,6 +541,8 @@ export interface Context {
   cmp?: Compare;
   /** Party history across elections (基本盤). */
   base?: BaseData;
+  /** The areas on the map: their size in km² (from the outlines drawn). */
+  area?: Map<string, number>;
 }
 
 // ---- 基本盤: a party's votes here across elections --------------------------
@@ -962,6 +978,12 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
       id: "popTotal", label: "戶籍人口", group: "人口", kind: "seq", hue: theme.ageHue, count: true,
       value: (id, ctx) => pop(id, ctx)?.total || null,
       format: (v) => `${fmtInt(v)} 人`, description: "戶籍人口數；各地人數相差很大，級距以倍數遞增",
+    },
+    {
+      id: "popDensity", label: "人口密度", group: "人口", kind: "seq", hue: theme.ageHue, count: true,
+      value: (id, ctx) => { const t = pop(id, ctx)?.total, a = ctx.area?.get(id); return t && a ? t / a : null; },
+      format: (v) => `${fmtInt(v)} 人／平方公里`,
+      description: "每平方公里的戶籍人口（面積由地圖邊界計算）；各地相差很大，級距以倍數遞增",
     },
     {
       id: "share65", label: "65歲以上比例", group: "人口", kind: "seq", hue: theme.ageHue,
