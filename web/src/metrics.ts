@@ -742,7 +742,8 @@ export interface MetricDef {
   low?: string;
   high?: string;
   pp?: boolean;
-  /** kind "seq": a head count, binned 1–2–3–5 (areas differ by orders of magnitude). */
+  /** kind "seq": a head count (areas differ by orders of magnitude), binned
+   *  by quantiles rounded to two significant digits. */
   count?: boolean;
   /** kind "party": the contest item (candidate or party) shown. */
   itemKey?: string;
@@ -977,13 +978,13 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
     {
       id: "popTotal", label: "戶籍人口", group: "人口", kind: "seq", hue: theme.ageHue, count: true,
       value: (id, ctx) => pop(id, ctx)?.total || null,
-      format: (v) => `${fmtInt(v)} 人`, description: "戶籍人口數；各地人數相差很大，級距以倍數遞增",
+      format: (v) => `${fmtInt(v)} 人`, description: "戶籍人口數；級距依畫面上各地的數值切分，每一級的地區數大致相同",
     },
     {
       id: "popDensity", label: "人口密度", group: "人口", kind: "seq", hue: theme.ageHue, count: true,
       value: (id, ctx) => { const t = pop(id, ctx)?.total, a = ctx.area?.get(id); return t && a ? t / a : null; },
       format: (v) => `${fmtInt(v)} 人／平方公里`,
-      description: "每平方公里的戶籍人口（面積由地圖邊界計算）；各地相差很大，級距以倍數遞增",
+      description: "每平方公里的戶籍人口（面積由地圖邊界計算）；級距依畫面上各地的數值切分，每一級的地區數大致相同",
     },
     {
       id: "share65", label: "65歲以上比例", group: "人口", kind: "seq", hue: theme.ageHue,
@@ -1180,17 +1181,12 @@ export function buildScale(def: MetricDef, ids: string[], ctx: Context, theme: T
   }
 
   if (def.count) {
-    // Head counts span orders of magnitude: round edges (1, 1.5, 2, 3, 5, 7
-    // times a power of ten), coarser while there are more than seven.
-    const series = [[1, 1.5, 2, 3, 5, 7], [1, 2, 3, 5], [1, 2, 5], [1, 3], [1]];
-    const within = (ms: number[]) => {
-      const out: number[] = [];
-      for (let p = 10 ** Math.floor(Math.log10(Math.max(lo, 1))); p <= hi; p *= 10)
-        for (const m of ms) if (m * p > lo && m * p < hi) out.push(m * p);
-      return out;
-    };
-    let edges = within(series[0]);
-    for (const ms of series.slice(1)) { if (edges.length <= 7) break; edges = within(ms); }
+    // Head counts span orders of magnitude, yet the areas on screen may all
+    // sit within one (雲林's townships: 200–900 per km²). Quantiles give each
+    // colour about as many areas; edges rounded to two significant digits.
+    const CLASSES = 7;
+    let edges = [...new Set(Array.from({ length: CLASSES - 1 }, (_, i) => +quantile(vals, (i + 1) / CLASSES).toPrecision(2)))]
+      .filter((e) => e > 0 && e > vals[0]);
     if (edges.length < 2) {
       // One area, or all alike: two steps around it.
       const b = 10 ** Math.floor(Math.log10(Number.isFinite(lo) && lo >= 1 ? lo : 1));
