@@ -11,8 +11,9 @@ import {
   type Area, type AreaFeature, type ElectionIndexEntry, type ElectionMeta, type ElectionRow, type ElectionType,
   type ByeCase, type District, type ElectionRow as Row, type Level, type PopRow, type RecallCase, type YearView, type YearViewEntry,
 } from "./data";
-import { areaKm2, buildContest, buildScale, electionStats, fmtPct, leaderItems, metricDefs, overviewScale, seatMapAt, shortParty, compareAt, comparePopAt, type BaseData, type Compare, type Context } from "./metrics";
+import { areaKm2, isLy, lyId, buildContest, buildScale, electionStats, fmtPct, leaderItems, metricDefs, overviewScale, seatMapAt, shortParty, compareAt, comparePopAt, type BaseData, type Compare, type Context } from "./metrics";
 import { THEMES, initialTheme, saveTheme, type ThemeName } from "./theme";
+import { addLyRows, assignUnlisted, lyDistrictId, splitCounties } from "./lydistricts";
 
 const SIDEBAR_DEFAULT = 420;
 const SIDEBAR_KEY = "tw-election-sidebar-w";
@@ -71,6 +72,15 @@ const SUB_LABEL: Partial<Record<ElectionType, string>> = {
  *  the areas that voted and starts at that county. */
 type PartialType = "byelection" | "recall";
 const isPartial = (ty: ElectionType): ty is PartialType => ty === "byelection" || ty === "recall";
+/** Local elections can be shown by legislators' districts (立委選區). */
+const LOCAL_TYPES: ElectionType[] = ["mayor", "council", "township"];
+/** The legislators' districts in force at a local election: the last
+ *  legislator election before it (lines are redrawn only for a new term). */
+const lyEntryFor = (e: ElectionIndexEntry, all: ElectionIndexEntry[]) => (!LOCAL_TYPES.includes(e.type) ? undefined
+  : all.filter((x) => x.type === "legislator" && +x.year < +e.year).sort((a, b) => +b.year - +a.year)[0]);
+/** Area ids of districts, keyed by their district keys: "D<key>" for an
+ *  election's own, "<county>L<no>" for legislators' in a local election. */
+const ownDistrictId = (key: string) => `D${key}`;
 
 interface Loaded {
   entry: ElectionIndexEntry;
@@ -85,6 +95,8 @@ interface Loaded {
   withPieces?: Set<string>;
   /** District mode: township names (only some townships are areas then). */
   townNames?: Map<string, string>;
+  /** A local election shown by legislators' districts: which election's. */
+  ly?: { slug: string; districts: Map<string, District> };
 }
 
 export default function App() {
@@ -152,6 +164,9 @@ export default function App() {
   // The election compared with (對照): "auto" = the previous one of the same
   // type, "none", or a slug. Back to "auto" whenever the election changes.
   const [cmpChoice, setCmpChoice] = useState("auto");
+  // Local elections: districts by legislators' lines (立委選區) instead of
+  // townships (or the councillors' own districts). Kept across elections.
+  const [lyMode, setLyMode] = useState(false);
   // 基本盤: every area's party votes across elections, and the types counted.
   const [histIndex, setHistIndex] = useState<HistoryIndex | null>(null);
   const [histRows, setHistRows] = useState<Map<string, HistoryRow>>(new Map());
@@ -199,22 +214,28 @@ export default function App() {
       ]);
       // Councillors and legislators: electoral districts replace townships
       // under each county; a district of several townships divides into them
-      // (part of a split township: "D<key>T<township>").
+      // (part of a split township: "D<key>T<township>"). A local election may
+      // take legislators' districts instead ("<county>L<no>", added up below).
+      const lyEntry = lyMode ? lyEntryFor(entry, elections) : undefined;
+      const lyMeta = lyEntry ? await loadElectionMeta(lyEntry.slug) : undefined;
+      const lyDistricts = (lyMeta?.districts ?? []).filter((d) => d.kind === "o");
+      const ownDistricts = (meta.kind === "legislator" || meta.kind === "council") && meta.districts;
       let levels = LEVELS;
       let withPieces: Set<string> | undefined;
       let districtPop: Map<string, PopRow> | undefined;
       let townNames: Map<string, string> | undefined;
-      if ((meta.kind === "legislator" || meta.kind === "council") && meta.districts) {
+      if (lyDistricts.length || ownDistricts) {
+        const [dists, idOf] = lyDistricts.length ? [lyDistricts, lyDistrictId] : [meta.districts!, ownDistrictId];
         levels = DISTRICT_LEVELS;
         withPieces = new Set();
         townNames = new Map();
         for (const a of [...areas.values()]) if (a.level === "town") { townNames.set(a.id, a.name); areas.delete(a.id); }
         const home = new Map<string, string>();    // village of a split township -> its parent
         const byTown = new Map<string, string>();  // whole township -> its villages' parent
-        for (const d of meta.districts) {
+        for (const d of dists) {
           if (d.kind !== "o") continue;
-          const id = `D${d.key}`;
-          areas.set(id, { id, name: d.label, level: "district", parent: d.county });
+          const id = idOf(d.key);
+          areas.set(id, { id, name: lyDistricts.length ? `立委${d.label}` : d.label, level: "district", parent: d.county });
           const split = [...new Set((d.villages ?? []).map((v) => v.slice(0, 8)))];
           const several = d.towns.length + split.length > 1;
           if (several) withPieces.add(id);
@@ -232,7 +253,7 @@ export default function App() {
           const id = home.get(a.id) ?? byTown.get(a.id.slice(0, 8));
           if (id) areas.set(a.id, { ...a, parent: id });
         }
-        districtPop = await loadDistrictPop(entry.slug);
+        if (!lyDistricts.length) districtPop = await loadDistrictPop(entry.slug);
       }
       const children = new Map<string, Area[]>();
       for (const a of areas.values()) {
@@ -247,6 +268,20 @@ export default function App() {
       ]);
       if (cancelled) return;
       let popAll = districtPop ? new Map([...p, ...districtPop]) : p;
+      if (lyDistricts.length) {
+        // Legislators' districts: their townships and villages added up (the
+        // villages of split townships come from those counties' village files).
+        const parts = await Promise.all(splitCounties(lyDistricts).map((c) => Promise.all([
+          loadElectionVillages(entry.slug, c, meta.candidates.map((x) => x.key)).catch(() => new Map<string, Row>()),
+          loadPopVillages(entry.population_month, c).catch(() => new Map<string, PopRow>()),
+        ])));
+        for (const [r] of parts) for (const [k, v] of r) res.set(k, v);
+        popAll = new Map([...popAll, ...parts.flatMap(([, q]) => [...q])]);
+        const extra = await assignUnlisted(entry.boundary_year, lyEntry!.slug, lyDistricts,
+                                           parts.flatMap(([r, q]) => [...r.keys(), ...q.keys()]));
+        if (cancelled) return;
+        addLyRows(res, popAll, lyDistricts, extra);
+      }
       if (isPartial(entry.type)) {
         // Only the areas that voted (villages: those whose township did).
         for (const a of [...areas.values()]) {
@@ -276,10 +311,11 @@ export default function App() {
       setResults(res);
       setPop(popAll);
       setContext(counties);
-      setLoaded({ entry, meta, prev, areas, children, levels, withPieces, townNames });
+      setLoaded({ entry, meta, prev, areas, children, levels, withPieces, townNames,
+                  ly: lyEntry && lyDistricts.length ? { slug: lyEntry.slug, districts: new Map(lyDistricts.map((d) => [d.key, d])) } : undefined });
     })().catch((e) => setError(String(e)));
     return () => { cancelled = true; };
-  }, [elections, slug]);
+  }, [elections, slug, lyMode]);
 
   const areas = loaded?.areas;
   const levels = loaded?.levels ?? LEVELS;
@@ -296,6 +332,10 @@ export default function App() {
     : focus.level === "district" ? [loaded!.withPieces!.has(focus.id) ? "town" : "village"]
     : focus.level === "town" ? ["village"]
     : levels.slice(depth(focus.level) + 1).filter((l) => l !== "town");
+  // Local elections: legislators' districts in place of townships (or the
+  // councillors' own districts), offered beside the units from the county up.
+  const lyOffer = !!loaded && !!focus && (focus.level === "country" || focus.level === "region" || focus.level === "county")
+    && !!lyEntryFor(loaded.entry, elections);
   const unit: Level | null = units.length
     ? units.find((l) => depth(l) >= depth(preferredUnit)) ?? units[units.length - 1]
     : null;
@@ -326,13 +366,21 @@ export default function App() {
         : districtMode ? isUnder(p.id, focus.id)
         : p.town === focus.id;
 
+    // Outlines of the districts (and their township parts): the election's own,
+    // or the legislators' with their ids as areas here.
+    const lySlug = loaded.ly?.slug;
+    const relabel = (fs: AreaFeature[]) => fs.map((f) => (f.properties.id.startsWith("D")
+      ? { ...f, properties: { ...f.properties, id: lyId(f.properties.id) } } : f));
+    const districtGeo = async () => (lySlug ? relabel(await loadDistrictGeo(lySlug)) : loadDistrictGeo(entry.slug));
+    const piecesGeo = async () => (lySlug ? relabel(await loadPiecesGeo(lySlug)) : loadPiecesGeo(entry.slug));
+
     (async () => {
       let feats: AreaFeature[] = [];
       if (unit === "region") feats = await loadGeo(year, "regions.json");
       else if (unit === "county") feats = (await loadGeo(year, "counties.json")).filter((f) => within(f.properties));
-      else if (unit === "town") feats = (await (districtMode ? loadPiecesGeo(entry.slug) : loadGeo(year, "towns.json")))
+      else if (unit === "town") feats = (districtMode ? await piecesGeo() : await loadGeo(year, "towns.json"))
         .filter((f) => within(f.properties));
-      else if (unit === "district") feats = (await loadDistrictGeo(entry.slug)).filter((f) => within(f.properties));
+      else if (unit === "district") feats = (await districtGeo()).filter((f) => within(f.properties));
       else {
         const parts = await Promise.all(counties.map((c) => Promise.all([
           loadGeo(year, `villages/${c.id}.json`),
@@ -363,7 +411,7 @@ export default function App() {
       if (depth(unit) - 1 > depth(focus.level)) {
         if (unit === "county") maj = await loadGeo(year, "regions.json");
         else if (unit === "town" || unit === "district") maj = (await loadGeo(year, "counties.json")).filter((f) => within(f.properties));
-        else if (districtMode) maj = (await loadDistrictGeo(entry.slug)).filter((f) => countySet.has(f.properties.county) && within(f.properties));
+        else if (districtMode) maj = (await districtGeo()).filter((f) => countySet.has(f.properties.county) && within(f.properties));
         else maj = (await loadGeo(year, "towns.json")).filter((f) => countySet.has(f.properties.county) && within(f.properties));
       }
       if (isPartial(entry.type)) {
@@ -396,6 +444,7 @@ export default function App() {
     if (e.type === "referendum") return null;
     return elections.filter((x) => x.type === e.type && +x.year < +e.year).sort((a, b) => +b.year - +a.year)[0]?.slug ?? null;
   }, [loaded, cmpChoice, elections]);
+  const lyDistricts = loaded?.ly?.districts;
   useEffect(() => {
     if (!cmpSlug) { setCmpData(null); return; }
     let off = false;
@@ -408,10 +457,23 @@ export default function App() {
         (m.kind === "council" || m.kind === "legislator") && m.districts
           ? loadDistrictPop(cmpSlug).catch(() => new Map<string, PopRow>()) : Promise.resolve(new Map<string, PopRow>()),
       ]);
-      if (!off) setCmpData({ slug: cmpSlug, meta: m, results: res, pop: new Map([...p, ...dp]), counties: new Set() });
+      let pop = new Map([...p, ...dp]);
+      if (lyDistricts) {
+        // The same legislators' districts, added up from this election's areas.
+        const ds = [...lyDistricts.values()];
+        const parts = await Promise.all(splitCounties(ds).map((c) => Promise.all([
+          loadElectionVillages(cmpSlug, c, m.candidates.map((x) => x.key)).catch(() => new Map<string, Row>()),
+          loadPopVillages(m.population_month, c).catch(() => new Map<string, PopRow>()),
+        ])));
+        for (const [r] of parts) for (const [k, v] of r) res.set(k, v);
+        pop = new Map([...pop, ...parts.flatMap(([, q]) => [...q])]);
+        const boundary = elections.find((e) => e.slug === cmpSlug)?.boundary_year ?? m.boundary_year;
+        addLyRows(res, pop, ds, await assignUnlisted(boundary, loaded!.ly!.slug, ds, parts.flatMap(([r, q]) => [...r.keys(), ...q.keys()])));
+      }
+      if (!off) setCmpData({ slug: cmpSlug, meta: m, results: res, pop, counties: new Set() });
     })().catch((e) => setError(String(e)));
     return () => { off = true; };
-  }, [cmpSlug]);
+  }, [cmpSlug, lyDistricts]);
   // Its village rows for the counties on the map (villages match by code).
   useEffect(() => {
     if (!cmpData || unit !== "village") return;
@@ -507,7 +569,7 @@ export default function App() {
     const rowAt = (id: string): HistoryRow | null => {
       if (cache.has(id)) return cache.get(id)!;
       let r: HistoryRow | null = histRows.get(id) ?? null;
-      if (!r && id.startsWith("D") && kids?.get(id)?.length) {
+      if (!r && (id.startsWith("D") || isLy(id)) && kids?.get(id)?.length) {
         const parts = kids.get(id)!.map((a) => rowAt(a.id));
         if (parts.every(Boolean)) {
           r = histIndex.elections.map((_, i) => {
@@ -589,12 +651,13 @@ export default function App() {
     return contest.local && !contest.council && contest.inContest(id) ? `${year} ${countyName(id)}長選舉` : meta.title;
   };
   const contestSub = (id: string) => {
-    const d = contest.districtOf(id);
+    const ly = isLy(id) && !id.includes("T") ? loaded.ly?.districts.get(id.replace("L", "_")) : undefined;
+    const d = ly ?? contest.districtOf(id);
     if (!d) return undefined;
     const townName = (t: string) => areas!.get(t)?.name ?? loaded.townNames?.get(t) ?? t;
     const names = d.towns.map(townName);
     const part = [...new Set((d.villages ?? []).map((v) => townName(v.slice(0, 8))))].map((n) => `${n}部分村里`);
-    return `應選 ${d.seats} 席・${[...names, ...part].join("、")}`;
+    return `${ly ? `${loaded.ly!.slug.slice(0, 4)} 年立委選區` : `應選 ${d.seats} 席`}・${[...names, ...part].join("、")}`;
   };
   // Picker: election type, then year (switching type keeps the year if it has one).
   const entry = loaded.entry;
@@ -749,12 +812,20 @@ export default function App() {
               {!ov && unit && units.length > 0 ? (
                 <div className="unit-picker" role="radiogroup" aria-label="地圖顯示單位">
                   <span className="unit-picker-label">單位</span>
-                  {units.map((l) => (
-                    <button key={l} role="radio" aria-checked={unit === l} className={unit === l ? "on" : ""}
-                            onClick={() => setPreferredUnit(l)}>
-                      {LEVEL_LABEL[l]}
-                    </button>
-                  ))}
+                  {units.flatMap((l) => {
+                    // 立委選區 sits beside the townships (or councillors' districts),
+                    // and while it is on, they stay offered beside it to switch back.
+                    const own = entry.type === "council" ? "議員選區" : "鄉鎮市區";
+                    const swap = (on: boolean) => () => { setLyMode(on); setPreferredUnit(on || entry.type === "council" ? "district" : "town"); };
+                    const btn = (key: string, label: string, on: boolean, click: () => void) => (
+                      <button key={key} role="radio" aria-checked={on} className={on ? "on" : ""} onClick={click}>{label}</button>);
+                    const label = l === "district" ? (loaded.ly ? "立委選區" : entry.type === "council" ? "議員選區" : LEVEL_LABEL[l]) : LEVEL_LABEL[l];
+                    const here = btn(l, label, unit === l, () => setPreferredUnit(l));
+                    if (!lyOffer) return [here];
+                    if (!loaded.ly && l === (entry.type === "council" ? "district" : "town")) return [here, btn("ly", "立委選區", false, swap(true))];
+                    if (loaded.ly && l === "district") return [btn("own", own, false, swap(false)), here];
+                    return [here];
+                  })}
                 </div>
               ) : <span />}
               <div className="view-controls">
@@ -862,7 +933,11 @@ export default function App() {
             const scale = legendScale;
             return <div className="legend-body">
             <div className="legend-desc muted">{ov ? (ov.kind === "recall" ? "每一案的範圍依同意或不同意較多的一方上色，越深表示該方得票率（%）越高"
-                  : "每一場的範圍依當選人政黨上色，越深表示當選人得票率（%）越高") : def.description}</div>
+                  : "每一場的範圍依當選人政黨上色，越深表示當選人得票率（%）越高")
+                  : loaded.ly && def.id === "winner" && unit === "district"
+                  ? (contest.local && !contest.council && !contest.town ? "各立委選區得票最高的候選人政黨，越深表示得票率（%）越高（選區內的鄉鎮市區、村里加總）"
+                    : "各立委選區得票最高的政黨（同黨候選人得票合計，無黨籍候選人各自計），越深表示得票率（%）越高；不計席次")
+                  : def.description}</div>
             {scale.legend.map((row, ri) => (
               <div key={ri} className="legend-row">
                 {scale.legendRowLabels && <span className="legend-row-label">{scale.legendRowLabels[ri]}</span>}

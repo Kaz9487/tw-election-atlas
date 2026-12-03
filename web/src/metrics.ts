@@ -165,8 +165,36 @@ const SAME_PARTY_COLORS = ["#B8862F", "#9C5A8C", "#4F8A8B", "#7A8F3A"];
 
 /** County, township and village ids start with the 5-digit county code. */
 const inCounty = (id: string) => /^\d{5}/.test(id);
+/** A legislator's district shown in a local election ("<county>L<no>"), or
+ *  its part of a split township ("<county>L<no>T<town>"). */
+export const isLy = (id: string) => /^\d{5}L/.test(id);
+/** The id a legislator's district (or part) gets in a local election, from
+ *  its own: "D63000_01" → "63000L01", "D63000_01T63000010" → "63000L01T63000010". */
+export const lyId = (id: string) => (id.startsWith("D") ? id.slice(1).replace("_", "L") : id);
 /** District key of a district area "D<key>" or a township part "D<key>T<town>". */
 const dkey = (id: string) => id.slice(1).split("T")[0];
+
+/** Rows added up (a legislator's district from its townships and villages). */
+export function sumRows(rows: (ElectionRow | undefined)[]): ElectionRow | undefined {
+  const rs = rows.filter((r): r is ElectionRow => !!r);
+  if (!rs.length) return undefined;
+  const out: ElectionRow = { electors: 0, voted: 0, valid: 0, invalid: 0, votes: rs[0].votes.map(() => 0), estimated: false };
+  if (rs[0].validBy) out.validBy = { o: 0, p: 0, m: 0, l: 0 };
+  for (const r of rs) {
+    out.electors += r.electors; out.voted += r.voted; out.valid += r.valid; out.invalid += r.invalid;
+    r.votes.forEach((v, i) => { out.votes[i] += v; });
+    if (out.validBy && r.validBy) for (const k of ["o", "p", "m", "l"] as const) out.validBy[k] += r.validBy[k];
+    out.estimated ||= r.estimated;
+  }
+  return out;
+}
+export function sumPop(rows: (PopRow | undefined)[]): PopRow | undefined {
+  const rs = rows.filter((r): r is PopRow => !!r);
+  if (!rs.length) return undefined;
+  return { households: rs.reduce((s, r) => s + r.households, 0),
+           m: rs[0].m.map((_, i) => rs.reduce((s, r) => s + r.m[i], 0)),
+           f: rs[0].f.map((_, i) => rs.reduce((s, r) => s + r.f[i], 0)) };
+}
 
 /** Short party names for party totals (legend rows are narrow). */
 const SHORT_PARTY: Record<number, string> = {
@@ -179,6 +207,7 @@ const SHORT_PARTY: Record<number, string> = {
  *  district): above the contest, i.e. region / country, and for legislators
  *  the county too; inside a contest it shows the local leader. */
 export function seatMapAt(contest: Contest, id: string): boolean {
+  if (isLy(id)) return false;
   if (contest.single) return !id.startsWith("D") && (!inCounty(id) || id.length === 5 || !contest.districtOf(id));
   // Councillors: a district and above by seats; inside a district, the local leader.
   if (contest.council) return id.startsWith("D") ? !id.includes("T") : !inCounty(id) || id.length === 5 || !contest.districtOf(id);
@@ -212,6 +241,52 @@ export const fmtDelta = (d: number) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : "
 export function buildContest(meta: ElectionMeta, tw: ElectionRow | undefined,
                              regionOf?: (county: string) => string | null | undefined,
                              prev?: ElectionMeta): Contest {
+  return withLy(contestOf(meta, tw, regionOf, prev));
+}
+
+/** Legislators' districts in a local election: no seats there. A county mayor's
+ *  race is the county's; councillors and township mayors show the county's
+ *  party totals (without its nominee counts, which are the county's). */
+function withLy(c: Contest): Contest {
+  const mayor = c.local && !c.council && !c.town;
+  const cache = new Map<string, Item[]>();
+  const lyItems = (id: string) => {
+    const county = id.slice(0, 5);
+    if (mayor) return c.itemsFor(county);
+    let its = cache.get(county);
+    if (!its) { its = c.mapItemsFor(county).map((it) => ({ ...it, sub: "" })); cache.set(county, its); }
+    return its;
+  };
+  // The winner map: independents (and 其他) each on their own, as inside a
+  // councillor district; summed they would lead almost everywhere.
+  const leaders = new Map<string, Item[]>();
+  const lyLeader = (id: string) => {
+    if (mayor) return lyItems(id);
+    const county = id.slice(0, 5);
+    let its = leaders.get(county);
+    if (!its) {
+      its = lyItems(id).flatMap((it) => (it.partyId === 999 || it.partyId === -1
+        ? it.idx.map((i) => ({ ...it, key: `${it.key}_${i}`, idx: [i] })) : [it]));
+      leaders.set(county, its);
+    }
+    return its;
+  };
+  const leaderFor = c.leaderFor ?? c.mapItemsFor;
+  return {
+    ...c,
+    itemsFor: (id) => (isLy(id) ? lyItems(id) : c.itemsFor(id)),
+    mapItemsFor: (id) => (isLy(id) ? lyItems(id) : c.mapItemsFor(id)),
+    leaderFor: (id) => (isLy(id) ? lyLeader(id) : leaderFor(id)),
+    inContest: (id) => (isLy(id) ? mayor : c.inContest(id)),
+    districtOf: (id) => (isLy(id) ? undefined : c.districtOf(id)),
+    indigenousFor: (id) => (isLy(id) ? [] : c.indigenousFor(id)),
+    seatsFor: (id) => (isLy(id) ? null : c.seatsFor(id)),
+  };
+}
+
+function contestOf(meta: ElectionMeta, tw: ElectionRow | undefined,
+                   regionOf?: (county: string) => string | null | undefined,
+                   prev?: ElectionMeta): Contest {
   const cands = meta.candidates;
   const legislator = meta.kind === "legislator";
   // Party list (不分區): one nationwide ballot whose "candidates" are parties.
@@ -946,7 +1021,7 @@ export function metricDefs(meta: ElectionMeta, contest: Contest, theme: Theme, c
         // Local: no colour where the party had no candidate in this county
         // (the party list runs everywhere).
         if (contest.local && it.valid !== "l" && inCounty(id)
-            && !it.idx.some((i) => (contest.town && id.length >= 8 ? meta.candidates[i].town === id.slice(0, 8)
+            && !it.idx.some((i) => (contest.town && id.length >= 8 && !isLy(id) ? meta.candidates[i].town === id.slice(0, 8)
                                     : meta.candidates[i].county === id.slice(0, 5)))) return null;
         return it.idx.reduce((s, i) => s + r.votes[i], 0) / den;
       },
