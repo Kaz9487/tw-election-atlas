@@ -89,6 +89,26 @@ def has_private_use(s: str) -> bool:
     return bool(_PUA.search(s or ""))
 
 
+# CEC candidate names write a few rare characters as private-use code points
+# (造字), which browsers draw as boxes. Each was checked against press reports.
+_CEC_NAME_PUA = str.maketrans({
+    "": "㴴",  # 周鍾㴴 (2014 臺北市議員)
+    "": "聰",  # 江聰淵, 藍聰信, 陳聰吉
+    "": "慨",  # 歐中慨
+    "": "瑜",  # 嚴珮瑜
+})
+
+
+def fix_candidate_name(name: str | None) -> str | None:
+    """Replace the CEC's 造字 in a candidate name; fail on one not yet mapped."""
+    if name is None:
+        return None
+    out = name.translate(_CEC_NAME_PUA)
+    if has_private_use(out):
+        raise ValueError(f"unmapped private-use character in candidate name {out.encode('unicode_escape')!r}")
+    return out
+
+
 def clean_village_name(shp_name: str, ris_name: str | None) -> str:
     """Pick a displayable village name.
 

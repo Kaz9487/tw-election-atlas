@@ -44,8 +44,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common import (PROCESSED, RAW, _cec_index, boundary_villages, is_remainder, match_in_town, match_villages,
-                    read_cec_csv)
+from common import (PROCESSED, RAW, _cec_index, boundary_villages, fix_candidate_name, is_remainder, match_in_town,
+                    match_villages, read_cec_csv)
 
 ELECTIONS = {
     "2012-president": {
@@ -1409,6 +1409,9 @@ def build(slug: str, cfg: dict) -> None:
     no_results = real - set(out["code"])
 
     out.to_parquet(PROCESSED / f"{slug}_village.parquet", index=False)
+    for c in cands:
+        c["name"] = fix_candidate_name(c["name"])
+        c["running_mate"] = fix_candidate_name(c.get("running_mate"))
     meta = {k: v for k, v in cfg.items() if k not in ("dir", "dirs", "codes", "color_party", "source", "xls_dir", "xls_table",
                                                   "districts_json", "station_csv", "list_seats", "xls_dir", "check",
                                                   "source", "bye_dir", "theme_id", "pick", "db_result",
