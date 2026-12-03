@@ -78,6 +78,7 @@ python scripts/02_build_population.py     # 戶籍人口 → processed/
 python scripts/03_build_election.py       # 選舉結果 → processed/（含與官方總數核對）
 python scripts/04_build_geo.py 112 11212  # 村里界 → web/public/data/geo/
 python scripts/05_export_web.py           # 網站資料 → web/public/data/
+python scripts/06_article_bluewhite.py    # 分析文章「藍白合」的資料 → web/public/data/articles/
 ```
 
 每一步都可以重跑，已下載的檔案會跳過。2012–2016 年選舉用的 SEGIS 村里界需要手動下載，見[方法文件](docs/methods.md#邊界人口與代碼對應)。

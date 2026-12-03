@@ -14,6 +14,9 @@ import {
 import { areaKm2, isLy, lyId, buildContest, buildScale, electionStats, fmtPct, leaderItems, metricDefs, overviewScale, seatMapAt, shortParty, compareAt, comparePopAt, type BaseData, type Compare, type Context } from "./metrics";
 import { THEMES, initialTheme, saveTheme, type ThemeName } from "./theme";
 import { addLyRows, assignUnlisted, lyDistrictId, splitCounties } from "./lydistricts";
+import type { Deck } from "@deck.gl/core";
+import ExportPanel from "./ExportPanel";
+import { gradientColors, type LegendSpec } from "./exportImage";
 
 const SIDEBAR_DEFAULT = 420;
 const SIDEBAR_KEY = "tw-election-sidebar-w";
@@ -129,6 +132,7 @@ export default function App() {
   });
   const [dragging, setDragging] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const deckHandle = useRef<Deck | null>(null);
   useEffect(() => { localStorage.setItem(SIDEBAR_KEY, String(sidebarW)); }, [sidebarW]);
 
   // Drag the divider to resize the sidebar; double-click restores the default.
@@ -706,6 +710,30 @@ export default function App() {
   // Councillors' seat map: 「國民黨 7／13 席」.
   const hoverSeats = hover && def.id === "winner" && seatMapAt(contest, hover.id) ? contest.seatsFor(hover.id) : null;
   const legendScale = ov ? ovScale : scale;
+  const legendDesc = ov ? (ov.kind === "recall" ? "每一案的範圍依同意或不同意較多的一方上色，越深表示該方得票率（%）越高"
+                  : "每一場的範圍依當選人政黨上色，越深表示當選人得票率（%）越高")
+                  : loaded.ly && def.id === "winner" && unit === "district"
+                  ? (contest.local && !contest.council && !contest.town ? "各立委選區得票最高的候選人政黨，越深表示得票率（%）越高（選區內的鄉鎮市區、村里加總）"
+                    : "各立委選區得票最高的政黨（同黨候選人得票合計，無黨籍候選人各自計），越深表示得票率（%）越高；不計席次")
+                  : def.description;
+  // The exported figure: the legend as drawn beside the map, a title naming
+  // the election and the place, and the data's sources.
+  const exportLegend: LegendSpec = {
+    description: legendDesc,
+    rows: legendScale.legend.map((row, ri) => ({
+      label: legendScale.legendRowLabels?.[ri],
+      swatches: row.map((c) => ({
+        color: c.color,
+        label: !legendScale.legendRowLabels || ri === legendScale.legend.length - 1 ? c.label : undefined,
+      })),
+    })),
+    gradients: legendScale.gradient?.rows.map((g, ri) => ({ label: legendScale.legendRowLabels?.[ri], colors: gradientColors(g) })),
+    ticks: legendScale.gradient?.ticks,
+  };
+  const exportTitle = ov ? `${ov.year} 年${ov.kind === "recall" ? "罷免案" : "補選"}` : contestTitle(selected.id);
+  const exportSub = ov ? (ov.kind === "recall" ? "罷免結果" : "當選人政黨")
+    : [crumbs.filter((a) => a.level !== "country" && a.level !== "region").map((a) => a.name).join(" ") || selected.name, def.label].join("・");
+  const exportSource = `資料：中央選舉委員會選舉資料庫；內政部戶政司人口統計、村里界圖資${entry.provisional || meta.provisional ? "。本場為非正式資料，以中選會公告為準" : ""}`;
 
   return (
     <div className="app">
@@ -785,6 +813,7 @@ export default function App() {
             </button>
           ))}
         </div>
+        <a className="about-btn" href="./2026-bluewhite.html" title="藍白合，犧牲了國民黨的議員嗎？">分析文章</a>
         <button className="about-btn" onClick={() => setShowAbout(true)}>資料與方法</button>
       </header>
 
@@ -837,6 +866,8 @@ export default function App() {
                 </div>
                 <button className="reset" onClick={() => { setFlat(narrow); setResetCount((n) => n + 1); }}
                         title="重設視角：回到正北朝上、預設傾斜" aria-label="重設視角">↺</button>
+                <ExportPanel getDeck={() => deckHandle.current} defaultTitle={exportTitle} defaultSubtitle={exportSub}
+                             legend={exportLegend} source={exportSource} onBefore={() => setHover(null)} />
               </div>
             </div>
           </div>
@@ -850,6 +881,7 @@ export default function App() {
             colorOf={ov ? ovColor : colorOf}
             colorKey={ov ? `${ov.kind}|${ov.year}|${themeName}` : `${def.id}|${themeName}|${ids.length}|${results.size}|${pop.size}|${cmpData?.slug}|${cmpData?.results.size}|${cmpData?.pop.size}|${histRows.size}|${[...baseTypes].join()}`}
             theme={theme}
+            deckHandle={deckHandle}
             flat={flat}
             resetCount={resetCount}
             hoveredId={hover?.id ?? null}
@@ -932,12 +964,7 @@ export default function App() {
             {legendOpen && (() => {
             const scale = legendScale;
             return <div className="legend-body">
-            <div className="legend-desc muted">{ov ? (ov.kind === "recall" ? "每一案的範圍依同意或不同意較多的一方上色，越深表示該方得票率（%）越高"
-                  : "每一場的範圍依當選人政黨上色，越深表示當選人得票率（%）越高")
-                  : loaded.ly && def.id === "winner" && unit === "district"
-                  ? (contest.local && !contest.council && !contest.town ? "各立委選區得票最高的候選人政黨，越深表示得票率（%）越高（選區內的鄉鎮市區、村里加總）"
-                    : "各立委選區得票最高的政黨（同黨候選人得票合計，無黨籍候選人各自計），越深表示得票率（%）越高；不計席次")
-                  : def.description}</div>
+            <div className="legend-desc muted">{legendDesc}</div>
             {scale.legend.map((row, ri) => (
               <div key={ri} className="legend-row">
                 {scale.legendRowLabels && <span className="legend-row-label">{scale.legendRowLabels[ri]}</span>}

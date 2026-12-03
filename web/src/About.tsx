@@ -12,6 +12,7 @@ export default function About({ onClose, meta }: { onClose: () => void; meta: El
     <dialog ref={ref} className="about" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <div className="about-body">
         <h2>資料來源與方法</h2>
+        <p className="about-article">分析文章：<a href="./2026-bluewhite.html">藍白合，犧牲了國民黨的議員嗎？</a></p>
 
         <h3>資料來源</h3>
         <ul>

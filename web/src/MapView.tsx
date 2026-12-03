@@ -3,7 +3,7 @@ import DeckGL, { type DeckGLRef } from "@deck.gl/react";
 import { GeoJsonLayer, PathLayer } from "@deck.gl/layers";
 import {
   AmbientLight, DirectionalLight, FlyToInterpolator, LightingEffect, LinearInterpolator, WebMercatorViewport,
-  type MapViewState, type PickingInfo,
+  type Deck, type MapViewState, type PickingInfo,
 } from "@deck.gl/core";
 import type { Position } from "geojson";
 import type { AreaFeature } from "./data";
@@ -92,9 +92,11 @@ interface Props {
   flat: boolean;
   /** Increment to fly back to the default view (north up, default tilt). */
   resetCount: number;
+  /** Set to the deck.gl instance once it exists (for image export). */
+  deckHandle?: { current: Deck | null };
 }
 
-export default function MapView({ features, major, hoverScale, context, bbox, colorOf, colorKey, hoveredId, selectedId, onHover, onClick, theme, flat, resetCount }: Props) {
+export default function MapView({ features, major, hoverScale, context, bbox, colorOf, colorKey, hoveredId, selectedId, onHover, onClick, theme, flat, resetCount, deckHandle }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [viewState, setViewState] = useState<MapViewState>(INITIAL);
@@ -307,6 +309,7 @@ export default function MapView({ features, major, hoverScale, context, bbox, co
   const deckRef = useRef<DeckGLRef>(null);
   const warmed = useRef(false);
   const warmUp = () => {
+    if (deckHandle) deckHandle.current = deckRef.current?.deck ?? null;
     if (warmed.current || !features.length) return;
     warmed.current = true;
     deckRef.current?.pickObject({ x: 1, y: 1 });
